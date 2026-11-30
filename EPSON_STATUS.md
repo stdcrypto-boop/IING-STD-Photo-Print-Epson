@@ -1,5 +1,5 @@
 # Epson migration
-- Original source copied, separate application ID and development build.
-- Existing IPP backend is not an Epson USB driver.
-- Next: USB discovery/permission, ESC/P-R or ESC/P Raster encoder, physical validation.
-- No Epson printing claimed until physical test.
+- Original source and separate app identity retained.
+- USB vendor discovery, attach/detach, permission and bulk endpoint inspection implemented.
+- No print bytes sent via USB yet; ESC/P-R encoder and physical tests remain.
+- Existing IPP features unchanged.
