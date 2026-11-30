@@ -1,0 +1,37 @@
+name: Android build
+on: [push, workflow_dispatch]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - run: python3 tools/test-raster.py
+      - run: gradle :app:assembleDebug
+      - name: Verify APK and generate checksum
+        run: |
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          test -s "$APK"
+          unzip -t "$APK"
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          TOOLS="$(find "$SDK/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          "$TOOLS/apksigner" verify --verbose --print-certs "$APK" > "$APK.signing.txt"
+          "$TOOLS/aapt" dump badging "$APK" > "$APK.badging.txt"
+          grep -F "package: name='com.iingstd.photoprint.epson'" "$APK.badging.txt"
+          (cd "$(dirname "$APK")" && sha256sum "$(basename "$APK")" > "$(basename "$APK").sha256")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Photo-Print-Epson-dev
+          if-no-files-found: error
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/debug/*.sha256
+            app/build/outputs/apk/debug/*.txt
