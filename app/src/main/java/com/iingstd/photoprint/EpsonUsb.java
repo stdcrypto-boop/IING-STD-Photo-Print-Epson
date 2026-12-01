@@ -21,5 +21,22 @@ class EpsonUsb {
  boolean bulk=false;for(int j=0;j<d.getInterfaceCount();j++){UsbInterface it=d.getInterface(j);if(it.getInterfaceClass()!=7)continue;for(int k=0;k<it.getEndpointCount();k++){UsbEndpoint ep=it.getEndpoint(k);if(ep.getType()==UsbConstants.USB_ENDPOINT_XFER_BULK&&ep.getDirection()==UsbConstants.USB_DIR_OUT)bulk=true;}}
  status.setText(label+" • izin diberikan • "+(bulk?"endpoint cetak USB tersedia":"interface cetak standar belum ditemukan")+" • driver Epson belum siap");
  }
+ void diagnose(){
+ status.setText("Membaca identitas printer...");
+ new Thread(()->{StringBuilder report=new StringBuilder();try{
+ UsbDevice d=null;for(UsbDevice x:manager.getDeviceList().values())if(x.getVendorId()==1208&&manager.hasPermission(x)){d=x;break;}
+ if(d==null)throw new Exception("Sambungkan Epson dan izinkan USB");
+ UsbDeviceConnection c=manager.openDevice(d);if(c==null)throw new Exception("Gagal membuka USB");
+ try{for(int j=0;j<d.getInterfaceCount();j++){UsbInterface it=d.getInterface(j);if(it.getInterfaceClass()!=7)continue;
+ report.append("Interface ").append(it.getId()).append(" alt ").append(it.getAlternateSetting()).append(" protocol ").append(it.getInterfaceProtocol()).append("\n");
+ if(!c.claimInterface(it,false)){report.append("Interface sibuk\n");continue;}
+ try{byte[] b=new byte[1024];int n=c.controlTransfer(0xA1,0,0,(it.getId()<<8)|it.getAlternateSetting(),b,b.length,2000);
+ if(n>=2){int len=Math.min(n,((b[0]&255)<<8)|(b[1]&255));String id=new String(b,2,Math.max(0,len-2),java.nio.charset.StandardCharsets.US_ASCII);for(String field:id.split(";")){String key=field.trim().toUpperCase(java.util.Locale.US);if(key.startsWith("CMD:")||key.startsWith("MDL:")||key.startsWith("MFG:")||key.startsWith("COMMAND SET:")||key.startsWith("MODEL:"))report.append(field).append("\n");}}
+ else report.append("Device ID tidak tersedia: ").append(n).append("\n");
+ byte[] st=new byte[1];int k=c.controlTransfer(0xA1,1,0,it.getId(),st,1,2000);if(k==1)report.append(String.format(java.util.Locale.US,"Port status: %02X • kertas kosong: %s • error: %s\n",st[0]&255,(st[0]&32)!=0,(st[0]&8)==0));
+ }finally{c.releaseInterface(it);}
+ }}finally{c.close();}
+ }catch(Exception e){report.append(e.getMessage());}String result=report.length()==0?"Interface printer tidak ditemukan":report.toString();a.runOnUiThread(()->{status.setText(result);if(!a.isFinishing())new AlertDialog.Builder(a).setTitle("Diagnostik Epson USB").setMessage(result).setPositiveButton("Tutup",null).setNeutralButton("Salin",(dialog,w)->{android.content.ClipboardManager cm=(android.content.ClipboardManager)a.getSystemService(Context.CLIPBOARD_SERVICE);cm.setPrimaryClip(ClipData.newPlainText("Epson USB",result));}).show();});}).start();
+ }
  void retry(){requested=-1;refresh(true);}
 }

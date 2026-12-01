@@ -1,5 +1,4 @@
 # Epson migration
-- Original source and separate app identity retained.
-- USB vendor discovery, attach/detach, permission and bulk endpoint inspection implemented.
-- No print bytes sent via USB yet; ESC/P-R encoder and physical tests remain.
-- Existing IPP features unchanged.
+USB detection physically verified by user: 04B8:1188, permission and bulk endpoint available.
+Added read-only IEEE 1284 device ID and USB port status diagnostics. No print encoder yet.
+Next: inspect real CMD field and select compatible driver.
