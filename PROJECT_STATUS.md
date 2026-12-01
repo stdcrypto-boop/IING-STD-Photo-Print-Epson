@@ -108,3 +108,7 @@ Final scope: user explicitly excludes maintenance (use official HP app), USB/Eps
 
 ## Final v1.0 — 2026-11-26
 User explicitly approved ending development and releasing now. Physical confirmation: selected PDF page 4 landscape printed twice in one action; selected page 3 portrait printed and matched home thumbnail. Latest changes: grayscale preview, 4R top alignment 5 mm, consistent preview paper scale and tap enlargement. Latest 4R placement, physical-size accuracy and preview scale not physically verified. Core Wi-Fi Direct printing tested on HP Smart Tank 210-220. Version 1.0 code 3. Release workflow commit 12bbf12 publishes APK and checksum after successful build; debug signing, not Play Store distribution. Release publication not yet verified. No further features requested. Preserve source and fix only reported bugs.
+
+
+## Physical USB test
+User confirmed physical output from verified PRN ZIP over Android USB OTG. Preserve this transport. Arbitrary PDF/photo printing remains blocked pending an Android-compatible ESC/P-R encoder. Next gate: obtain encoder source, cross-compile arm64-v8a, validate generated data and integrate with raster pipeline. Do not claim ordinary printing works until physical tests pass.
