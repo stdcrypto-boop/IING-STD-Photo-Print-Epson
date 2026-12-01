@@ -44,7 +44,7 @@ class EpsonUsb {
  new Thread(()->{String result;try{
  byte[] data;try(java.io.InputStream in=a.getContentResolver().openInputStream(uri)){if(in==null)throw new java.io.IOException("File tidak tersedia");java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1){out.write(b,0,n);if(out.size()>80410)throw new java.io.IOException("File bukan PRN uji");}data=out.toByteArray();}
  StringBuilder hash=new StringBuilder();for(byte b:java.security.MessageDigest.getInstance("SHA-256").digest(data))hash.append(String.format(java.util.Locale.US,"%02x",b&255));
- if(!hash.toString().equals("20da7754654d37f0526c31989bebd962da0b0df03db6b4d93c032d8b9fbcb75e"))throw new java.io.IOException("Checksum PRN tidak cocok");
+ if(!hash.toString().equals("20da7754654d37f0526c31989bebd962da0b0df03db6b4d93c032d8b9fbcb75e"))throw new java.io.IOException("File berbeda dari PRN asli. Ukuran: "+data.length+" byte. SHA-256: "+hash.toString()+" (harus 80410 byte; SHA diawali 20da7754).");
  UsbDevice d=null;for(UsbDevice x:manager.getDeviceList().values())if(x.getVendorId()==1208&&manager.hasPermission(x)){d=x;break;}
  if(d==null)throw new java.io.IOException("Sambungkan dan izinkan Epson USB");
  UsbInterface it=null;UsbEndpoint ep=null;
