@@ -38,5 +38,27 @@ class EpsonUsb {
  }}finally{c.close();}
  }catch(Exception e){report.append(e.getMessage());}String result=report.length()==0?"Interface printer tidak ditemukan":report.toString();a.runOnUiThread(()->{status.setText(result);if(!a.isFinishing())new AlertDialog.Builder(a).setTitle("Diagnostik Epson USB").setMessage(result).setPositiveButton("Tutup",null).setNeutralButton("Salin",(dialog,w)->{android.content.ClipboardManager cm=(android.content.ClipboardManager)a.getSystemService(Context.CLIPBOARD_SERVICE);cm.setPrimaryClip(ClipData.newPlainText("Epson USB",result));}).show();});}).start();
  }
+ 
+ void sendTest(android.net.Uri uri){
+ if(testBusy)return;testBusy=true;status.setText("Memeriksa file uji Epson...");
+ new Thread(()->{String result;try{
+ byte[] data;try(java.io.InputStream in=a.getContentResolver().openInputStream(uri)){if(in==null)throw new java.io.IOException("File tidak tersedia");java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1){out.write(b,0,n);if(out.size()>80410)throw new java.io.IOException("File bukan PRN uji");}data=out.toByteArray();}
+ StringBuilder hash=new StringBuilder();for(byte b:java.security.MessageDigest.getInstance("SHA-256").digest(data))hash.append(String.format(java.util.Locale.US,"%02x",b&255));
+ if(!hash.toString().equals("20da7754654d37f0526c31989bebd962da0b0df03db6b4d93c032d8b9fbcb75e"))throw new java.io.IOException("Checksum PRN tidak cocok");
+ UsbDevice d=null;for(UsbDevice x:manager.getDeviceList().values())if(x.getVendorId()==1208&&manager.hasPermission(x)){d=x;break;}
+ if(d==null)throw new java.io.IOException("Sambungkan dan izinkan Epson USB");
+ UsbInterface it=null;UsbEndpoint ep=null;
+ for(int j=0;j<d.getInterfaceCount()&&ep==null;j++){UsbInterface t=d.getInterface(j);if(t.getInterfaceClass()!=7||t.getInterfaceProtocol()!=2||t.getAlternateSetting()!=0)continue;for(int k=0;k<t.getEndpointCount();k++){UsbEndpoint e=t.getEndpoint(k);if(e.getType()==2&&e.getDirection()==0){it=t;ep=e;break;}}}
+ if(ep==null)throw new java.io.IOException("Endpoint printer protocol 2 tidak ditemukan");
+ UsbDeviceConnection c=manager.openDevice(d);if(c==null)throw new java.io.IOException("USB gagal dibuka");
+ try{if(!c.claimInterface(it,true))throw new java.io.IOException("Interface sibuk");try{
+ byte[] id=new byte[1024];int count=c.controlTransfer(0xA1,0,0,(it.getId()<<8)|it.getAlternateSetting(),id,id.length,2000);
+ if(count<2||!new String(id,2,count-2,java.nio.charset.StandardCharsets.US_ASCII).toUpperCase(java.util.Locale.US).contains("L3210"))throw new java.io.IOException("Model L3210 tidak terverifikasi");
+ int offset=0;while(offset<data.length){int n=c.bulkTransfer(ep,data,offset,Math.min(8192,data.length-offset),5000);if(n<=0)throw new java.io.IOException("Transfer berhenti pada "+offset+" byte: "+n);offset+=n;}
+ result="USB terkirim "+offset+" byte. Periksa apakah kertas tercetak; transfer bukan bukti cetak.";
+ }finally{c.releaseInterface(it);}}finally{c.close();}
+ }catch(Exception e){result="Uji gagal: "+e.getMessage();}final String message=result;a.runOnUiThread(()->{testBusy=false;status.setText(message);if(!a.isFinishing())new AlertDialog.Builder(a).setTitle("Hasil uji PRN").setMessage(message).setPositiveButton("OK",null).show();});}).start();
+ }
+ boolean testBusy;
  void retry(){requested=-1;refresh(true);}
 }
