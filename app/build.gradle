@@ -1,3 +1,43 @@
 plugins { id 'com.android.application' version '8.7.3' }
 android { namespace 'com.iingstd.photoprint'; compileSdk 35
- defaultConfig { applicationId 'com.iingstd.photoprint.epson'; minSdk 26; targetSdk 35; versionCode 3; versionName '0.1-dev' } }
+ defaultConfig { applicationId 'com.iingstd.photoprint.epson'; minSdk 28; targetSdk 35; versionCode 4; versionName '0.2-usb-test' } }
+
+def escprSource = layout.buildDirectory.dir('escpr-source')
+def escprNotices = layout.buildDirectory.dir('generated/escpr-notices')
+def escprJni = layout.buildDirectory.dir('generated/escpr-jni')
+def escprCompiler = androidComponents.sdkComponents.sdkDirectory.map {
+    it.file('ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang')
+}
+android {
+    ndkVersion '27.2.12479018'
+    buildToolsVersion '35.0.0'
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    defaultConfig { ndk { abiFilters 'arm64-v8a' } }
+    sourceSets.main.jniLibs.srcDir(escprJni)
+    sourceSets.main.assets.srcDir(escprNotices)
+}
+tasks.register('prepareEscpr', Exec) {
+    inputs.file(rootProject.file('tools/prepare-escpr.sh'))
+    outputs.dir(escprSource)
+    commandLine 'bash', rootProject.file('tools/prepare-escpr.sh'), escprSource.get().asFile
+}
+tasks.register('buildEscpr', Exec) {
+    dependsOn 'prepareEscpr'
+    inputs.dir(escprSource)
+    inputs.dir('src/main/cpp')
+    inputs.file(rootProject.file('tools/build-escpr.sh'))
+    outputs.dir(escprJni)
+    doFirst {
+        commandLine 'bash', rootProject.file('tools/build-escpr.sh'), escprSource.get().asFile,
+                escprCompiler.get().asFile, escprJni.get().file('arm64-v8a/libiing_escpr.so').asFile,
+                file('src/main/cpp/android_encoder.c'), '-shared', '-fPIC',
+                '-Wl,-z,max-page-size=16384', '-Wl,--no-undefined'
+    }
+}
+tasks.register('copyEscprNotices', Sync) {
+    dependsOn 'prepareEscpr'
+    from(escprSource.map { it.file('COPYING') }) { rename { 'ESC-P-R-COPYING.txt' } }
+    from(escprSource.map { it.file('AUTHORS') }) { rename { 'ESC-P-R-AUTHORS.txt' } }
+    into escprNotices
+}
+tasks.named('preBuild').configure { dependsOn 'buildEscpr', 'copyEscprNotices' }

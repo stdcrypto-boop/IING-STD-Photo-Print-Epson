@@ -112,3 +112,9 @@ User explicitly approved ending development and releasing now. Physical confirma
 
 ## Physical USB test
 User confirmed physical output from verified PRN ZIP over Android USB OTG. Preserve this transport. Arbitrary PDF/photo printing remains blocked pending an Android-compatible ESC/P-R encoder. Next gate: obtain encoder source, cross-compile arm64-v8a, validate generated data and integrate with raster pipeline. Do not claim ordinary printing works until physical tests pass.
+
+## Android ARM64 ESC/P-R test candidate
+Implemented native ESC/P-R spooling for PDF, JPG and PNG, using the physical-test
+USB bulk path for transport. Native encoder tests cover 10 jobs and 20 pages.
+The verified PRN uses ESC/P2 framing; generated ESC/P-R jobs are awaiting physical
+L3210 validation. See EPSON_STATUS.md for the build and test details.
