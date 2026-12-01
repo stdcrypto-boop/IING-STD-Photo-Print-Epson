@@ -118,3 +118,6 @@ Implemented native ESC/P-R spooling for PDF, JPG and PNG, using the physical-tes
 USB bulk path for transport. Native encoder tests cover 10 jobs and 20 pages.
 The verified PRN uses ESC/P2 framing; generated ESC/P-R jobs are awaiting physical
 L3210 validation. See EPSON_STATUS.md for the build and test details.
+
+## 2026-12-01 CI recovery
+Run 46615584256 on 3eccf4d passed raster fixtures and native ESC/P-R host tests (10 jobs, 20 pages), then failed before Gradle: sdkmanager command not found (127). Commit 7a4748c adds android-actions/setup-android@v3 before installing pinned SDK/NDK. USB and encoder unchanged. Next inspect new final-v1.0 CI run, fix any further errors, verify APK ARM64 library/signature/checksum before physical test. No physical ESC/P-R validation yet.
