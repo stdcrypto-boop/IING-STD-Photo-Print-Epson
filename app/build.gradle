@@ -1,6 +1,6 @@
 plugins { id 'com.android.application' version '8.7.3' }
 android { namespace 'com.iingstd.photoprint'; compileSdk 35
- defaultConfig { applicationId 'com.iingstd.photoprint.epson'; minSdk 28; targetSdk 35; versionCode 4; versionName '0.2-usb-test' } }
+ defaultConfig { applicationId 'com.iingstd.photoprint.epson'; minSdk 28; targetSdk 35; versionCode 5; versionName '1.0' } }
 
 def escprSource = layout.buildDirectory.dir('escpr-source')
 def escprNotices = layout.buildDirectory.dir('generated/escpr-notices')

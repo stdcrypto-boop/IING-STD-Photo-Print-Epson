@@ -35,8 +35,12 @@ final class EscprPrinter {
     private static native int finish();
     private static native void close();
 
+    interface PdfSelectionListener {
+        void onSelection(int total, int[] selected);
+    }
+
     static synchronized void encode(Context context, File spool, List<Uri> files,
-                                    String mime, Options options) throws IOException {
+                                    String mime, Options options, PdfSelectionListener listener) throws IOException {
         System.loadLibrary("iing_escpr");
         check(open(spool.getPath(), options.paper(), options.media(), options.quality(),
                 options.monochrome()), "pengaturan");
@@ -45,7 +49,7 @@ final class EscprPrinter {
             int[] pixels = new int[band.getWidth() * ENCODE_ROWS];
             try {
                 if ("application/pdf".equals(mime)) {
-                    renderPdf(context, files.get(0), options, band, pixels);
+                    renderPdf(context, files.get(0), options, band, pixels, listener);
                 } else {
                     renderPhotos(context, files, options, band, pixels);
                 }
@@ -60,7 +64,7 @@ final class EscprPrinter {
     }
 
     private static void renderPdf(Context context, Uri uri, Options options,
-                                  Bitmap band, int[] pixels) throws IOException {
+                                  Bitmap band, int[] pixels, PdfSelectionListener listener) throws IOException {
         File source = File.createTempFile("epson-source-", ".pdf", context.getCacheDir());
         try {
             // A document provider may return a pipe; PdfRenderer requires a seekable descriptor.
@@ -81,8 +85,10 @@ final class EscprPrinter {
                 throw failure;
             }
             try (PdfRenderer pdf = opened) {
-                int[] pages = Ipp.parsePages(options.pages(), pdf.getPageCount());
+                int total = pdf.getPageCount();
+                int[] pages = Ipp.parsePages(options.pages(), total);
                 int remaining = Math.multiplyExact(pages.length, options.copies());
+                listener.onSelection(total, pages);
                 for (int copy = 0; copy < options.copies(); copy++) {
                     for (int number : pages) {
                         try (PdfRenderer.Page page = pdf.openPage(number - 1)) {

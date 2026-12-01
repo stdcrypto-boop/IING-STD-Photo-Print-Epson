@@ -9,9 +9,9 @@ public class MainActivity extends Activity {
  android.net.nsd.NsdManager nsd; android.net.nsd.NsdManager.DiscoveryListener listener;
  boolean resolving;
  boolean printing;
- android.widget.ProgressBar jobProgress; android.widget.TextView jobStatus; ImageView jobImage; TextView jobDetails;
- boolean beginPrint(){if(printing){Toast.makeText(this,"Pencetakan sedang berlangsung",Toast.LENGTH_SHORT).show();return false;}printing=true;if(jobProgress!=null)jobProgress.setVisibility(android.view.View.VISIBLE);if(jobStatus!=null)jobStatus.setText("Menyiapkan dan mengirim pekerjaan cetak…");return true;}
- void finishPrint(String message){printing=false;if(jobProgress!=null)jobProgress.setVisibility(android.view.View.GONE);if(jobStatus!=null)jobStatus.setText(message);printStatus.setText(message);}
+ android.widget.ProgressBar jobProgress; ImageView jobImage; TextView jobDetails;
+ boolean beginPrint(){if(printing){Toast.makeText(this,"Pencetakan sedang berlangsung",Toast.LENGTH_SHORT).show();return false;}printing=true;if(jobProgress!=null){jobProgress.setIndeterminate(true);jobProgress.setVisibility(android.view.View.VISIBLE);}printStatus.setText("Menyiapkan pekerjaan cetak…");return true;}
+ void finishPrint(String message){printing=false;if(jobProgress!=null)jobProgress.setVisibility(android.view.View.GONE);printStatus.setText(message);}
 
  EditText printUri; TextView printStatus; Spinner paper,quality,color,type,margin,scaling; EditText copies,range;
  @Override protected void onActivityResult(int request,int result,android.content.Intent data){super.onActivityResult(request,result,data);if(request==45){if(result==RESULT_OK&&data!=null&&data.getData()!=null)epsonUsb.sendTest(data.getData());return;}if(request==44){java.util.function.Consumer<android.content.Intent> cb=addPhotoResult;addPhotoResult=null;if(result==RESULT_OK&&data!=null&&cb!=null)cb.accept(data);return;}if(request==43){if(result==RESULT_OK&&data!=null)collageDialog(data);return;}if(request!=42||result!=RESULT_OK||data==null||data.getData()==null)return;android.net.Uri file=data.getData();String mime=getContentResolver().getType(file);if(!"application/pdf".equals(mime)&&!supportedPhoto(mime)){printStatus.setText("Format belum didukung");return;}showSimplePreview(file,mime);}
@@ -60,7 +60,8 @@ public class MainActivity extends Activity {
          int count = Integer.parseInt(n.getText().toString().trim());
          if (count < 1 || count > 99) throw new IOException("Salinan harus 1–99");
          String selection = pages.getText().toString();
-         if (!photo && pdfTotal[0] > 0) Ipp.parsePages(selection, pdfTotal[0]);
+         int totalPages = pdfTotal[0];
+         int[] selected = !photo && totalPages > 0 ? Ipp.parsePages(selection, totalPages) : null;
          int paperIndex = sz.getSelectedItemPosition();
          int layoutIndex = photo ? layout.getSelectedItemPosition() : 0;
          int objectIndex = photo ? objectSize.getSelectedItemPosition() : 0;
@@ -103,12 +104,14 @@ public class MainActivity extends Activity {
              jobImage.setImageBitmap(thumb);
              jobImage.setVisibility(android.view.View.VISIBLE);
          }
-         jobDetails.setText((photo ? "Foto" : "PDF") + " • " + sz.getSelectedItem()
-                 + " • " + orientation.getSelectedItem() + " • " + count + " salinan");
+         String summary = (photo ? "Foto" : "PDF") + " • " + sz.getSelectedItem()
+                 + " • " + orientation.getSelectedItem() + " • " + count + " salinan";
+         jobDetails.setText(photo ? summary + "\nJumlah lembar cetak: " + count
+                 : selected == null ? summary : pdfJobDetails(summary, totalPages, selected, count));
          jobDetails.setVisibility(android.view.View.VISIBLE);
          dialog.dismiss();
          printStatus.setText("Menyiapkan ESC/P-R untuk Epson L3210…");
-         printEpson(files, mime, options);
+         printEpson(files, mime, options, summary);
      } catch (IOException | NumberFormatException error) {
          info.setText("Periksa pengaturan cetak. " + error.getMessage());
      }
@@ -117,18 +120,33 @@ public class MainActivity extends Activity {
  }
 
 
+ static String pdfJobDetails(String summary, int total, int[] selected, int copies) {
+     java.util.StringJoiner pageNumbers = new java.util.StringJoiner(", ");
+     for (int page : selected) pageNumbers.add(Integer.toString(page));
+     return summary + "\nTotal halaman PDF: " + total
+             + "\nHalaman dipilih untuk dicetak: " + pageNumbers
+             + "\nJumlah lembar cetak: " + (long) selected.length * copies;
+ }
+
  private void printEpson(java.util.List<android.net.Uri> files, String mime,
-                         EscprPrinter.Options options) {
+                         EscprPrinter.Options options, String summary) {
      new Thread(() -> {
          File spool = null;
          String message;
          try {
              spool = File.createTempFile("epson-job-", ".prn", getCacheDir());
-             EscprPrinter.encode(getApplicationContext(), spool, files, mime, options);
-             runOnUiThread(() -> printStatus.setText("Mengirim pekerjaan melalui USB…"));
-             try (InputStream input = new FileInputStream(spool)) {
+             EscprPrinter.encode(getApplicationContext(), spool, files, mime, options,
+                     (total, selected) -> {
+                         String details = pdfJobDetails(summary, total, selected, options.copies());
+                         runOnUiThread(() -> jobDetails.setText(details));
+                     });
+             long length = spool.length();
+             runOnUiThread(() -> updateSendProgress(0));
+             try (InputStream input = new PrintSendProgress(
+                     new FileInputStream(spool), length,
+                     progress -> runOnUiThread(() -> updateSendProgress(progress)))) {
                  long sent = epsonUsb.send(input);
-                 message = "USB terkirim " + sent + " byte. Periksa hasil di printer.";
+                 message = "Pengiriman USB selesai (100%) • " + sent + " byte. Periksa hasil di printer.";
              }
          } catch (Exception | LinkageError error) {
              message = "Cetak gagal. " + error.getMessage();
@@ -140,6 +158,12 @@ public class MainActivity extends Activity {
          runOnUiThread(() -> finishPrint(result));
      }, "Epson USB print").start();
  }
+ private void updateSendProgress(int progress) {
+     jobProgress.setIndeterminate(false);
+     jobProgress.setProgress(progress);
+     printStatus.setText("Mengirim ke printer USB… " + progress + "%");
+ }
+
  static android.graphics.RectF[] inlineCells(float pw,float ph,float w,float h,int count)throws IOException{if(!(w>0&&h>0&&w<=pw-10&&h<=ph-10))throw new IOException("Ukuran tidak valid");final float side=8f,top=5f,gap=3f;int cols=(int)((pw-2*side+gap)/(w+gap)),rows=(int)((ph-2*top+gap)/(h+gap));if(cols<1||rows<1||count>cols*rows)throw new IOException("Kertas penuh");android.graphics.RectF[] cells=new android.graphics.RectF[count];for(int i=0;i<count;i++){float x=side+i%cols*(w+gap),y=top+i/cols*(h+gap);cells[i]=new android.graphics.RectF(x,y,x+w,y+h);}return cells;}
  static float[] paperMm(String media){if(media.equals("custom_10rmini_210x252mm"))return new float[]{210,252};if(media.equals("custom_f4_210x330mm"))return new float[]{210,330};if(media.equals("na_legal_8.5x14in"))return new float[]{215.9f,355.6f};if(media.equals("na_index-4x6_4x6in"))return new float[]{101.6f,152.4f};return new float[]{210,297};}
  static android.graphics.RectF[] passportCells(int size,String media,int margin,int count,int gap)throws IOException{
@@ -268,7 +292,7 @@ public class MainActivity extends Activity {
  int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
  void section(LinearLayout l,String label){TextView t=new TextView(this);t.setText(label);t.setTextSize(16);t.setTypeface(null,android.graphics.Typeface.BOLD);t.setTextColor(0xff075e59);t.setPadding(0,dp(20),0,dp(8));l.addView(t);}
  void styleAction(Button b,boolean primary){android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();bg.setColor(primary?0xff087e78:0xffd4ebe8);bg.setCornerRadius(dp(14));b.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x22000000),bg,null));b.setTextColor(primary?0xffffffff:0xff075e59);b.setAllCaps(false);b.setMinHeight(dp(52));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(5),0,dp(5));b.setLayoutParams(lp);}
- public void onCreate(Bundle b){super.onCreate(b);Ipp.cacheDirectory=getCacheDir();Ipp.connectivity=(android.net.ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE); LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.setPadding(dp(20),dp(24),dp(20),dp(24));l.setBackgroundColor(0xffeef7f6);ScrollView scroll=new ScrollView(this);scroll.addView(l);setContentView(scroll); TextView title=new TextView(this);title.setText("IING STD Photo Print Epson");title.setTextSize(28);title.setTypeface(null,android.graphics.Typeface.BOLD);title.setTextColor(0xff007f80);l.addView(title);TextView subtitle=new TextView(this);subtitle.setText("Foto • Dokumen • Epson L3210 USB");subtitle.setTextColor(0xff426461);l.addView(subtitle);section(l,"01  Koneksi printer"); TextView usbStatus=new TextView(this);l.addView(usbStatus);epsonUsb=new EpsonUsb(this,usbStatus);Button usbCheck=new Button(this);usbCheck.setText("Deteksi / izinkan Epson USB");l.addView(usbCheck);usbCheck.setOnClickListener(v->epsonUsb.retry());Button diagUsb=new Button(this);diagUsb.setText("Baca protokol Epson USB");l.addView(diagUsb);diagUsb.setOnClickListener(v->epsonUsb.diagnose());Button testPrn=new Button(this);testPrn.setText("Uji cetak PRN Epson L3210");l.addView(testPrn);testPrn.setOnClickListener(v->{android.content.Intent pick=new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);pick.setType("*/*");pick.addCategory(android.content.Intent.CATEGORY_OPENABLE);startActivityForResult(pick,45);});epsonUsb.refresh(true); EditText uri=new EditText(this);TextView status=new TextView(this);l.addView(status);printUri=uri;printStatus=status;jobStatus=new TextView(this);jobStatus.setText("Siap memilih PDF atau foto");l.addView(jobStatus);jobImage=new ImageView(this);jobImage.setScaleType(ImageView.ScaleType.FIT_CENTER);jobImage.setVisibility(android.view.View.GONE);l.addView(jobImage,new LinearLayout.LayoutParams(-1,dp(120)));jobDetails=new TextView(this);jobDetails.setVisibility(android.view.View.GONE);l.addView(jobDetails);jobProgress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);jobProgress.setIndeterminate(true);jobProgress.setVisibility(android.view.View.GONE);l.addView(jobProgress);int settingsStart=l.getChildCount();section(l,"02  Pengaturan cetak lanjutan");paper=new Spinner(this);paper.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"A4","F4 210 x 330 mm","Legal","4R","10R Mini 210 x 252 mm"}));l.addView(paper);quality=option(l,"Kualitas",new String[]{"Default printer","Draft","Normal","High"});color=option(l,"Warna",new String[]{"Default printer","Berwarna","Hitam putih"});type=option(l,"Jenis kertas",new String[]{"Default printer","Plain paper","Glossy","Matte"});margin=option(l,"Margin semua sisi",new String[]{"Default printer","0 mm (Borderless)","3 mm","5 mm","10 mm"});scaling=option(l,"Skala cetak",new String[]{"Default printer","Fit (utuh)","Fill (dapat terpotong)","Ukuran asli"});copies=new EditText(this);copies.setInputType(2);copies.setHint("Jumlah salinan");copies.setText("1");l.addView(copies);range=new EditText(this);range.setHint("Halaman PDF (kosong = semua, contoh 2-5)");range.setSingleLine(true);l.addView(range);android.content.SharedPreferences prefs=getPreferences(0);Spinner[] settings={paper,quality,color,type,margin,scaling};String[] keys={"paper","quality","color","type","margin","scaling"};for(int i=0;i<settings.length;i++){final String key=keys[i];Spinner setting=settings[i];setting.setSelection(Math.max(0,Math.min(setting.getCount()-1,prefs.getInt(key,0))));setting.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){public void onItemSelected(android.widget.AdapterView<?> p,android.view.View v,int pos,long id){prefs.edit().putInt(key,pos).apply();}public void onNothingSelected(android.widget.AdapterView<?> p){}});}Button reset=new Button(this);reset.setText("Reset pengaturan cetak");l.addView(reset);styleAction(reset,false);reset.setOnClickListener(v->{for(Spinner setting:settings)setting.setSelection(0);copies.setText("1");range.setText("");});
+ public void onCreate(Bundle b){super.onCreate(b);Ipp.cacheDirectory=getCacheDir();Ipp.connectivity=(android.net.ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE); LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.setPadding(dp(20),dp(24),dp(20),dp(24));l.setBackgroundColor(0xffeef7f6);ScrollView scroll=new ScrollView(this);scroll.addView(l);setContentView(scroll); TextView title=new TextView(this);title.setText("IING STD Photo Print Epson");title.setTextSize(28);title.setTypeface(null,android.graphics.Typeface.BOLD);title.setTextColor(0xff007f80);l.addView(title);TextView subtitle=new TextView(this);subtitle.setText("Foto • Dokumen • Epson L3210 USB");subtitle.setTextColor(0xff426461);l.addView(subtitle);section(l,"01  Koneksi printer"); TextView usbStatus=new TextView(this);l.addView(usbStatus);epsonUsb=new EpsonUsb(this,usbStatus);Button usbCheck=new Button(this);usbCheck.setText("Deteksi / izinkan Epson USB");l.addView(usbCheck);usbCheck.setOnClickListener(v->epsonUsb.retry());Button diagUsb=new Button(this);diagUsb.setText("Baca protokol Epson USB");l.addView(diagUsb);diagUsb.setOnClickListener(v->epsonUsb.diagnose());Button testPrn=new Button(this);testPrn.setText("Uji cetak PRN Epson L3210");l.addView(testPrn);testPrn.setOnClickListener(v->{android.content.Intent pick=new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);pick.setType("*/*");pick.addCategory(android.content.Intent.CATEGORY_OPENABLE);startActivityForResult(pick,45);});epsonUsb.refresh(true); EditText uri=new EditText(this);TextView status=new TextView(this);l.addView(status);printUri=uri;printStatus=status;printStatus.setText("Siap memilih PDF atau foto");jobImage=new ImageView(this);jobImage.setScaleType(ImageView.ScaleType.FIT_CENTER);jobImage.setVisibility(android.view.View.GONE);l.addView(jobImage,new LinearLayout.LayoutParams(-1,dp(120)));jobDetails=new TextView(this);jobDetails.setVisibility(android.view.View.GONE);l.addView(jobDetails);jobProgress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);jobProgress.setIndeterminate(true);jobProgress.setVisibility(android.view.View.GONE);l.addView(jobProgress);int settingsStart=l.getChildCount();section(l,"02  Pengaturan cetak lanjutan");paper=new Spinner(this);paper.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"A4","F4 210 x 330 mm","Legal","4R","10R Mini 210 x 252 mm"}));l.addView(paper);quality=option(l,"Kualitas",new String[]{"Default printer","Draft","Normal","High"});color=option(l,"Warna",new String[]{"Default printer","Berwarna","Hitam putih"});type=option(l,"Jenis kertas",new String[]{"Default printer","Plain paper","Glossy","Matte"});margin=option(l,"Margin semua sisi",new String[]{"Default printer","0 mm (Borderless)","3 mm","5 mm","10 mm"});scaling=option(l,"Skala cetak",new String[]{"Default printer","Fit (utuh)","Fill (dapat terpotong)","Ukuran asli"});copies=new EditText(this);copies.setInputType(2);copies.setHint("Jumlah salinan");copies.setText("1");l.addView(copies);range=new EditText(this);range.setHint("Halaman PDF (kosong = semua, contoh 2-5)");range.setSingleLine(true);l.addView(range);android.content.SharedPreferences prefs=getPreferences(0);Spinner[] settings={paper,quality,color,type,margin,scaling};String[] keys={"paper","quality","color","type","margin","scaling"};for(int i=0;i<settings.length;i++){final String key=keys[i];Spinner setting=settings[i];setting.setSelection(Math.max(0,Math.min(setting.getCount()-1,prefs.getInt(key,0))));setting.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){public void onItemSelected(android.widget.AdapterView<?> p,android.view.View v,int pos,long id){prefs.edit().putInt(key,pos).apply();}public void onNothingSelected(android.widget.AdapterView<?> p){}});}Button reset=new Button(this);reset.setText("Reset pengaturan cetak");l.addView(reset);styleAction(reset,false);reset.setOnClickListener(v->{for(Spinner setting:settings)setting.setSelection(0);copies.setText("1");range.setText("");});
  for(int i=settingsStart;i<l.getChildCount();i++)l.getChildAt(i).setVisibility(android.view.View.GONE);
  section(l,"02  Pilih dan cetak");reopenFile=new Button(this);reopenFile.setText("Buka kembali file terpilih");l.addView(reopenFile);styleAction(reopenFile,true);reopenFile.setVisibility(android.view.View.GONE);reopenFile.setOnClickListener(v->{if(selectedFile!=null)showSimplePreview(selectedFile,selectedMime);});Button print=new Button(this);print.setText("Pilih PDF / Foto untuk cetak");l.addView(print);styleAction(print,true);print.setOnClickListener(v->{android.content.Intent i=new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.putExtra(android.content.Intent.EXTRA_MIME_TYPES,new String[]{"application/pdf","image/jpeg","image/png","image/webp"});i.addCategory(android.content.Intent.CATEGORY_OPENABLE);startActivityForResult(i,42);});Button collage=new Button(this);collage.setText("Multi foto satu kertas");l.addView(collage);styleAction(collage,true);collage.setVisibility(android.view.View.GONE);collage.setOnClickListener(v->{android.content.Intent i=new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);i.setType("image/*");i.putExtra(android.content.Intent.EXTRA_MIME_TYPES,new String[]{"image/jpeg","image/png","image/webp"});i.putExtra(android.content.Intent.EXTRA_ALLOW_MULTIPLE,true);i.addCategory(android.content.Intent.CATEGORY_OPENABLE);startActivityForResult(i,43);});section(l,"04  Diagnostik dan aplikasi");Button maintenance=new Button(this);maintenance.setText("Status dan perawatan printer");l.addView(maintenance);styleAction(maintenance,false);maintenance.setOnClickListener(v->{if(epsonUsb!=null){epsonUsb.diagnose();return;}String address=uri.getText().toString().trim();maintenance.setEnabled(false);new Thread(()->{String report;try{report=Ipp.probe(address);}catch(Exception e){report="Gagal: "+e.getMessage();}String result=report;runOnUiThread(()->{maintenance.setEnabled(true);if(!isFinishing())new AlertDialog.Builder(this).setTitle("Diagnostik printer").setMessage(result+"\n\nHead cleaning, nozzle check dan alignment belum tersedia: protokol printer belum terverifikasi. Gunakan panel printer atau utilitas resmi HP.").setPositiveButton("Tutup",null).show();});}).start();});
  Button updates=new Button(this);updates.setText("Periksa rilis APK");l.addView(updates);styleAction(updates,false);updates.setOnClickListener(v->{try{startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse("https://github.com/stdcrypto-boop/IING-STD-Photo-Print-Epson/actions")));}catch(Exception e){status.setText("Tidak dapat membuka halaman rilis: "+e.getMessage());}});
