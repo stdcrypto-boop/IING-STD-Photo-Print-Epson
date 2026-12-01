@@ -16,7 +16,9 @@ jobs:
           gradle-version: '8.9'
       - run: python3 tools/test-raster.py
       - run: python3 tools/test-escpr.py
-      - run: sdkmanager "ndk;27.2.12479018" "build-tools;35.0.0" "platforms;android-35"
+      - uses: android-actions/setup-android@v3
+      - name: Install Android SDK and NDK
+        run: sdkmanager "ndk;27.2.12479018" "build-tools;35.0.0" "platforms;android-35"
       - run: gradle :app:assembleDebug
       - name: Verify APK and generate checksum
         run: |
